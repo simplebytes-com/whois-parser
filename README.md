@@ -1,4 +1,4 @@
-Last updated: 2026-07-05
+Last updated: 2026-12-02
 
 # WHOIS Parser for ccTLDs
 
