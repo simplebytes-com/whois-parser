@@ -64,9 +64,13 @@ async function fetchWhoisServer(tld) {
     }
 
     const html = await response.text();
-    const whoisMatch = html.match(/<b>WHOIS Server:<\/b>\s*([^\s<]+)/i);
+    // IANA's legacy markup used `<b>WHOIS Server:</b> host`; the 2026 redesign
+    // moved it into a label div followed by a value div and prints "-" when absent.
+    const whoisMatch =
+      html.match(/<b>WHOIS Server:<\/b>\s*([^\s<]+)/i) ||
+      html.match(/>\s*WHOIS Server\s*<\/div>\s*<div[^>]*>\s*([^\s<]+)/i);
 
-    if (whoisMatch) {
+    if (whoisMatch && whoisMatch[1].trim() !== '-') {
       return { tld, server: whoisMatch[1].trim(), error: null };
     }
 
@@ -149,7 +153,8 @@ async function main() {
     withoutWhois: 0,
     new: 0,
     changed: 0,
-    unchanged: 0
+    unchanged: 0,
+    retained: 0
   };
 
   const changes = [];
@@ -169,6 +174,13 @@ async function main() {
       } else {
         stats.unchanged++;
       }
+    } else if (currentDict[result.tld]) {
+      // IANA's redesigned pages show "-" for TLDs whose operators still run
+      // port-43 WHOIS (e.g. .uk -> whois.nic.uk), and a failed page fetch looks
+      // the same. Keep the existing server instead of silently dropping it.
+      // TLDs that leave the root zone are not in allResults and still drop out.
+      newDict[result.tld] = currentDict[result.tld];
+      stats.retained++;
     } else {
       stats.withoutWhois++;
     }
@@ -184,6 +196,7 @@ async function main() {
   log(`New TLDs:               ${stats.new}`, stats.new > 0 ? 'green' : 'gray');
   log(`Changed servers:        ${stats.changed}`, stats.changed > 0 ? 'yellow' : 'gray');
   log(`Unchanged:              ${stats.unchanged}`, 'gray');
+  log(`Retained (IANA lists none): ${stats.retained}`, 'gray');
 
   // Show changes
   if (changes.length > 0) {
