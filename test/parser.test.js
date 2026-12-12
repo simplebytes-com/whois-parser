@@ -300,3 +300,33 @@ describe('parseWhoisData', () => {
         });
     });
 });
+
+describe('JPRS English output', () => {
+    it('separates the published proxy from registrant identity and skips masked values', () => {
+        const result = parseWhoisData(loadFixture('jp-english.txt'));
+        expect(result.jprs.publicContact).toEqual({
+            name: 'Example Proxy', postalCode: '100-0000',
+            address: 'Example Street\nTokyo\nJapan', phone: '+81.000000000',
+        });
+        expect(result.registrant).toBe('OPTAGE Inc.');
+        expect(result.status).toEqual(['Active']);
+        expect(result.lastModified).toBe('2025-01-31T11:24:11+09:00');
+    });
+
+    it('handles organizational registrations with letter-prefixed fields', () => {
+        const result = parseWhoisData(loadFixture('jp-co.txt'));
+        expect(result.domainName).toBe('EXAMPLE.CO.JP');
+        expect(result.jprs).toEqual({
+            organization: 'Example Corporation', adminHandle: 'AB1234JP',
+            techHandles: ['CD1234JP', 'EF1234JP'],
+        });
+        expect(result.nameservers).toEqual(['ns.example.co.jp']);
+        expect(result.status).toEqual(['Connected']);
+    });
+
+    it('does not expose empty masked contact sections or apply JPRS fields to other registries', () => {
+        const text = 'Contact Information:\n[Name] REDACTED\n[Postal Address] 非公開\n    hidden';
+        expect(parseWhoisData(text, 'test.jp').jprs).toBeUndefined();
+        expect(parseWhoisData(text + '\n[Phone] +123', 'test.org').jprs).toBeUndefined();
+    });
+});

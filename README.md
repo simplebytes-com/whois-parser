@@ -398,3 +398,12 @@ MIT License - feel free to use in your projects!
 ---
 
 **Found this useful?** Give us a star ⭐ at [github.com/simplebytes-com/whois-parser](https://github.com/simplebytes-com/whois-parser) and check out [DomainDetails.com](https://domaindetails.com)!
+
+### Japanese registrations
+
+When JPRS publishes contact fields, the optional `jprs` property keeps
+`publicContact`, `administrativeContact` and `technicalContact` separate from
+the registrant. For organizational records it can include `organization`,
+`adminHandle` and `techHandles`. Missing or redacted contact fields are omitted.
+Public contacts may represent proxies. Treat contact information as sensitive
+and avoid persisting or publishing it unnecessarily.

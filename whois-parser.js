@@ -468,7 +468,7 @@ const normalizeKey = (raw) =>
         .toLowerCase();
 
 const KV_LINE = /^([ \t]*)([^:\n]{1,64}?)[ \t.]*:[ \t]*(.*)$/;
-const BRACKET_LINE = /^[ \t]*\[([^\[\]]+)\][ \t]*(.*?)[ \t]*$/;
+const BRACKET_LINE = /^[ \t]*(?:[a-z]\.\s*)?\[([^\[\]]+)\][ \t]*(.*?)[ \t]*$/;
 const COMMENT_LINE = /^[ \t]*(%|#|>>>|\*\*\*)/;
 
 /**
@@ -551,6 +551,54 @@ function extractEntries(whoisText) {
 }
 
 const REDACTED_VALUE = /redacted|privacy|data protected|not disclosed|withheld|gdpr masked|^gdpr$|not shown|statutory masking/i;
+
+// JPRS publishes a contact (often a proxy) separately from the registrant.
+// Never attribute that address, phone or email to the registrant.
+function jprsDetails(raw) {
+    const details = {};
+    let subject = details;
+    let continuation = null;
+    const aliases = new Map([
+        ['organization', 'organization'], ['組織名', 'organization'],
+        ['administrative contact', 'adminHandle'], ['登録担当者', 'adminHandle'],
+        ['technical contact', 'techHandle'], ['技術連絡担当者', 'techHandle'],
+        ['name', 'name'], ['名前', 'name'], ['email', 'email'], ['電子メール', 'email'],
+        ['postal code', 'postalCode'], ['郵便番号', 'postalCode'],
+        ['postal address', 'address'], ['住所', 'address'],
+        ['phone', 'phone'], ['電話番号', 'phone'], ['fax', 'fax'], ['fax番号', 'fax'],
+        ['web page', 'webPage'], ['webページ', 'webPage'],
+    ]);
+    for (const line of raw.split(/\r?\n/)) {
+        const heading = line.trim().match(/^(Contact Information|Administrative Contact|Technical Contact|公開連絡窓口)\s*[:：]$/i);
+        if (heading) {
+            const key = /^administrative/i.test(heading[1]) ? 'administrativeContact'
+                : /^technical/i.test(heading[1]) ? 'technicalContact' : 'publicContact';
+            subject = details[key] = {};
+            continuation = null;
+            continue;
+        }
+        const match = line.match(BRACKET_LINE);
+        if (!match) {
+            if (continuation && /^\s+\S/.test(line) && !REDACTED_VALUE.test(line)) {
+                subject.address += '\n' + line.trim();
+            } else continuation = null;
+            continue;
+        }
+        continuation = null;
+        const key = aliases.get(match[1].trim().toLowerCase());
+        const value = match[2].trim();
+        if (!key || !value || REDACTED_VALUE.test(value) || /非公開|非表示/.test(value)) continue;
+        if (subject === details && !['organization', 'adminHandle', 'techHandle'].includes(key)) continue;
+        if (key === 'techHandle') (subject.techHandles ??= []).push(value);
+        else subject[key] = value;
+        continuation = key === 'address';
+    }
+    for (const key of ['publicContact', 'administrativeContact', 'technicalContact']) {
+        if (details[key] && !Object.keys(details[key]).length) delete details[key];
+    }
+    return Object.keys(details).length ? { jprs: details } : {};
+}
+
 
 // ============================================================================
 // Public Parse API
@@ -706,6 +754,7 @@ export function parseWhoisData(whoisText, domainName = null) {
         renewalInfo: parseRenewalInfo(), // For annual renewal domains (.gg, .je)
         nameservers,
         registrant: parseRegistrant(),
+        ...(/\.jp\.?$/i.test(parsedDomain || domainName) ? jprsDetails(whoisText) : {}),
         registrantCountry: getFirst(REGISTRANT_COUNTRY_FIELDS),
         status: parseStatus(),
         dnssec: getFirst(DNSSEC_FIELDS),

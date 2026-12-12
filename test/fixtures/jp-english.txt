@@ -1,0 +1,18 @@
+Domain Information:
+[Domain Name]                   MINEO.JP
+[Registrant]                    OPTAGE Inc.
+[Name Server]                   ns1.eonet.ne.jp
+[Created on]                    2013/10/07
+[Expires on]                    2025/10/31
+[Status]                        Active
+[Last Updated]                  2025/01/31 11:24:11 (JST)
+
+Contact Information:
+[Name]                          Example Proxy
+[Email]                         REDACTED
+[Postal code]                   100-0000
+[Postal Address]                Example Street
+                                Tokyo
+                                Japan
+[Phone]                         +81.000000000
+[Fax]
