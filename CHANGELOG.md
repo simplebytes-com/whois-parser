@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stop wrapped JPRS addresses at Japanese and English masking markers, including indented GDPR labels.
+
 - Parse JPRS public contact fields, wrapped addresses, organizational registrations and contact handles. Keep redacted fields and proxy addresses out of registrant identity.
 
 ## 1.2.1 — 2026-12-02

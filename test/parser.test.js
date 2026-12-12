@@ -324,6 +324,14 @@ describe('JPRS English output', () => {
         expect(result.status).toEqual(['Connected']);
     });
 
+    it.each(['非公開', '非表示', 'REDACTED', 'GDPR'])('stops a wrapped JPRS address at %s', mask => {
+        const text = `Contact Information:\n[Postal Address] Tokyo\n    Japan\n    ${mask}\n    hidden\n[Postal code] 100-0000`;
+        expect(parseWhoisData(text, 'test.jp').jprs.publicContact).toEqual({
+            address: 'Tokyo\nJapan',
+            postalCode: '100-0000',
+        });
+    });
+
     it('does not expose empty masked contact sections or apply JPRS fields to other registries', () => {
         const text = 'Contact Information:\n[Name] REDACTED\n[Postal Address] 非公開\n    hidden';
         expect(parseWhoisData(text, 'test.jp').jprs).toBeUndefined();

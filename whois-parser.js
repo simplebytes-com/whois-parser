@@ -552,6 +552,10 @@ function extractEntries(whoisText) {
 
 const REDACTED_VALUE = /redacted|privacy|data protected|not disclosed|withheld|gdpr masked|^gdpr$|not shown|statutory masking/i;
 
+function isMaskedJprsValue(value) {
+    return REDACTED_VALUE.test(value.trim()) || /非公開|非表示/.test(value);
+}
+
 // JPRS publishes a contact (often a proxy) separately from the registrant.
 // Never attribute that address, phone or email to the registrant.
 function jprsDetails(raw) {
@@ -579,7 +583,7 @@ function jprsDetails(raw) {
         }
         const match = line.match(BRACKET_LINE);
         if (!match) {
-            if (continuation && /^\s+\S/.test(line) && !REDACTED_VALUE.test(line)) {
+            if (continuation && /^\s+\S/.test(line) && !isMaskedJprsValue(line)) {
                 subject.address += '\n' + line.trim();
             } else continuation = null;
             continue;
@@ -587,7 +591,7 @@ function jprsDetails(raw) {
         continuation = null;
         const key = aliases.get(match[1].trim().toLowerCase());
         const value = match[2].trim();
-        if (!key || !value || REDACTED_VALUE.test(value) || /非公開|非表示/.test(value)) continue;
+        if (!key || !value || isMaskedJprsValue(value)) continue;
         if (subject === details && !['organization', 'adminHandle', 'techHandle'].includes(key)) continue;
         if (key === 'techHandle') (subject.techHandles ??= []).push(value);
         else subject[key] = value;
