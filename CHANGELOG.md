@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 — 2026-12-14
+
+- Security: parsing now runs in linear time on hostile input. Long runs of spaces, dots or digits in a WHOIS reply made the line patterns backtrack quadratically, so a single 60 KB line could stall `parseWhoisData`, `isDomainAvailable` and `isRateLimited` for minutes. Line matching uses hand-written scanners, availability patterns no longer stack whitespace quantifiers, and date or registrar values longer than any real one skip the remaining patterns. Every case at the 1 MB response limit now finishes in under a second.
+- The scanners return the same matches as the old patterns on all fixtures and 290,000 generated lines.
+- Add 20 regression checks for hostile input and line shapes (190 checks in total). Upgrade vitest to 5.x. `npm audit` reports no known vulnerabilities.
 
 - Stop wrapped JPRS addresses at Japanese and English masking markers, including indented GDPR labels.
 
