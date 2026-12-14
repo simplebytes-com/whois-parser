@@ -172,7 +172,7 @@ const RATE_LIMIT_PATTERNS = [
     /excessive querying/i,                            // .ch
     /WHOIS LIMIT EXCEEDED/i,
     /requests of this client are not permitted/i,     // .ch
-    /access will only be enabled for[ \t\r\n]{1,8}IP addresses[ \t\r\n]{1,8}authori[sz]ed/i, // .es
+    /access will only be enabled for\s+IP addresses\s+authori[sz]ed/i, // .es
     /query rate exceeded/i,
     /connection limit exceeded/i,
     /IP (address )?(has been |is )?(temporarily )?(blocked|banned)/i,
@@ -611,8 +611,12 @@ function extractEntries(whoisText) {
 
 const REDACTED_VALUE = /redacted|privacy|data protected|not disclosed|withheld|gdpr masked|^gdpr$|not shown|statutory masking/i;
 
+// A placeholder is the whole value. A disclosed name or address that merely
+// contains a word such as "Privacy" ("Privacy Services Inc.") is kept.
+const JPRS_PLACEHOLDER = /^[^\p{L}\p{N}]*(?:redacted(?: for privacy)?|gdpr(?: masked)?|privacy(?: protected)?|data protected|not disclosed|not shown|withheld|statutory masking(?: [\w ]{0,40})?)[^\p{L}\p{N}]*$/iu;
+
 function isMaskedJprsValue(value) {
-    return REDACTED_VALUE.test(value.trim()) || /非公開|非表示/.test(value);
+    return JPRS_PLACEHOLDER.test(value.trim()) || /非公開|非表示/.test(value);
 }
 
 // JPRS publishes a contact (often a proxy) separately from the registrant.

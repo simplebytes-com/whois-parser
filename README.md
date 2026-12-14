@@ -272,6 +272,8 @@ console.log(parsed);
 
 ## Testing
 
+The package itself runs on Node.js 18 or later and has no runtime dependencies. Running the test suite needs Node.js 22.12 or later, because Vitest 5 requires it. Earlier Vitest lines carry open security advisories.
+
 Run the comprehensive test suite:
 
 ```bash

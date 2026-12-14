@@ -63,6 +63,20 @@ describe('line matching keeps its documented shapes', () => {
         expect(parse('See (http://example.com) for terms\nRegistrar: Kept').registrar).toBe('Kept');
     });
 
+    it('recognises a wrapped access-denial message', () => {
+        const wrapped = 'access will only be enabled for\r\n        IP addresses authorised by the registry';
+        expect(isRateLimited(wrapped)).toBe(true);
+        expect(parse(wrapped, 'example.es').isRateLimited).toBe(true);
+    });
+
+    it('keeps disclosed JPRS names and addresses that contain the word Privacy', () => {
+        const text = 'Contact Information:\n[Name]  Privacy Services Inc.\n[Email]  REDACTED\n[Postal Address] 1 Example Street\n    Privacy Tower\n    Tokyo\n    GDPR Masked\n    Hidden Line';
+        const contact = parse(text, 'example.jp').jprs.publicContact;
+        expect(contact.name).toBe('Privacy Services Inc.');
+        expect(contact.email).toBeUndefined();
+        expect(contact.address).toBe('1 Example Street\nPrivacy Tower\nTokyo');
+    });
+
     it('detects availability with optional comment markers and CRLF line ends', () => {
         expect(isDomainAvailable('%  Domain not found')).toBe(true);
         expect(isDomainAvailable('   % nothing found')).toBe(true);
