@@ -1,6 +1,6 @@
 {
   "name": "@domaindetails/whois-parser",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Comprehensive WHOIS parser with support for 169 country-code TLDs (ccTLDs)",
   "type": "module",
   "main": "whois-parser.js",
@@ -26,9 +26,8 @@
     "sync-iana": "node fetch-iana-servers.js",
     "sync-iana:dry-run": "node fetch-iana-servers.js --dry-run"
   },
-  "dependencies": {},
   "devDependencies": {
-    "vitest": "^2.1.0"
+    "vitest": "^5.1.2"
   },
   "keywords": [
     "whois",

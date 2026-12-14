@@ -137,26 +137,26 @@ export function isValidServer(server) {
 // starts wherever possible so remark text inside a registered-domain record
 // cannot trigger a false "available".
 const AVAILABILITY_PATTERNS = [
-    /^\s*No match for/im,                             // Verisign, .uk, .gg
-    /^\s*NOT FOUND\b/im,                              // Identity Digital registries
-    /^\s*%?\s*Domain not found/im,                    // .fi, .ee
-    /^\s*No Data Found/im,
-    /^\s*No entries found/im,                         // .ru, .dk
+    /^[ \t]*No match for/im,                             // Verisign, .uk, .gg
+    /^[ \t]*NOT FOUND\b/im,                              // Identity Digital registries
+    /^[ \t]*(?:%[ \t]*)?Domain not found/im,                    // .fi, .ee
+    /^[ \t]*No Data Found/im,
+    /^[ \t]*No entries found/im,                         // .ru, .dk
     /The queried object does not exist/i,             // various EPP registries
-    /^\s*Object does not exist/im,
-    /^\s*No match!!/im,                               // .jp
-    /^\s*Status:\s*(free|AVAILABLE)\s*$/im,           // .de, .be, .eu, .it
-    /^\s*[a-z0-9.\-]+\.[a-z]{2,} is free\b/im,        // .nl
+    /^[ \t]*Object does not exist/im,
+    /^[ \t]*No match!!/im,                               // .jp
+    /^[ \t]*Status:[ \t]*(free|AVAILABLE)[ \t\r]*$/im,           // .de, .be, .eu, .it
+    /^[ \t]*[a-z0-9.\-]+\.[a-z]{2,} is free\b/im,        // .nl
     /is available for (registration|purchase)/i,
-    /^\s*This domain name has not been registered/im, // .uk (Nominet)
+    /^[ \t]*This domain name has not been registered/im, // .uk (Nominet)
     /Above domain name is not registered/i,           // .kr (KRNIC)
     /No information available about domain name/i,    // .pl (NASK)
     /"[^"\n]+" not found/i,                           // .se, .nu
-    /^\s*No records matching/im,                      // .ax
+    /^[ \t]*No records matching/im,                      // .ax
     /Not Registered - /i,                             // .ie
-    /^\s*%ERROR:101:/im,                              // .cz
+    /^[ \t]*%ERROR:101:/im,                              // .cz
     /no matching record/i,                            // .tw
-    /^\s*%?\s*nothing found/im,                       // .at
+    /^[ \t]*(?:%[ \t]*)?nothing found/im,                       // .at
 ];
 
 // Responses that mean "you were throttled", not "the domain is free" and not
@@ -246,9 +246,14 @@ const normalizeOffset = (tz) => {
  * @param {string} dateStr - Raw date string from a WHOIS response
  * @returns {string|null} ISO 8601 date string, the original string, or null
  */
+const MAX_DATE_LENGTH = 128;
+
 export function normalizeDateString(dateStr) {
     if (!dateStr) return null;
     let str = dateStr.trim();
+    // No real WHOIS date is this long. Skipping the patterns below keeps
+    // oversized values from costing quadratic time.
+    if (str.length > MAX_DATE_LENGTH) return str;
 
     // Strip trailing timezone abbreviation in parens: "2025/06/01 01:05:04 (JST)"
     let tzHint = null;
@@ -459,16 +464,69 @@ export function whoisQuery(domain, server, options = {}) {
  * whitespace, lowercase. "Domain Name" / "[Domain Name]" / "domain....." all
  * become "domain name" / "domain".
  */
-const normalizeKey = (raw) =>
-    raw
-        .replace(/^\[|\]$/g, '')
-        .replace(/[.\s]+$/g, '')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .toLowerCase();
+const normalizeKey = (raw) => {
+    let start = raw.startsWith('[') ? 1 : 0;
+    let end = raw.endsWith(']') && raw.length > start ? raw.length - 1 : raw.length;
+    while (end > start && (raw[end - 1] === '.' || /\s/.test(raw[end - 1]))) end--;
+    return raw.slice(start, end).replace(/\s+/g, ' ').trim().toLowerCase();
+};
 
-const KV_LINE = /^([ \t]*)([^:\n]{1,64}?)[ \t.]*:[ \t]*(.*)$/;
-const BRACKET_LINE = /^[ \t]*\[([^\[\]]+)\][ \t]*(.*?)[ \t]*$/;
+// Line matchers are hand-written scanners, not regular expressions. The
+// earlier patterns backtracked quadratically on long runs of spaces or dots,
+// so a single crafted line from a WHOIS server could stall the parser.
+const isBlank = (ch) => ch === ' ' || ch === '\t';
+const isSpace = (ch) => ch !== undefined && /\s/.test(ch);
+// "." in the old patterns never matched these, so such lines stay unmatched.
+const hasLineBreak = (text) => text.includes('\r') || text.includes('\u2028') || text.includes('\u2029');
+const MAX_KEY_LENGTH = 64;
+
+function trimBlanks(text) {
+    let start = 0;
+    let end = text.length;
+    while (start < end && isBlank(text[start])) start++;
+    while (end > start && isBlank(text[end - 1])) end--;
+    return text.slice(start, end);
+}
+
+/** "Key: value", optionally indented, with dot leaders. Returns [, indent, key, value] or null. */
+function matchKvLine(line) {
+    let indent = 0;
+    while (indent < line.length && isBlank(line[indent])) indent++;
+    const colon = line.indexOf(':', indent);
+    if (colon === -1 || (colon === 0 && indent === 0)) return null;
+    let end = colon;
+    while (end > indent && (isBlank(line[end - 1]) || line[end - 1] === '.')) end--;
+    if (end - indent > MAX_KEY_LENGTH) return null;
+    let key;
+    let keyStart = indent;
+    if (end > indent) key = line.slice(indent, end);
+    else if (colon > indent) key = line[indent];
+    else key = line[--keyStart]; // colon right after the indent: the key is blank
+    let valueStart = colon + 1;
+    while (valueStart < line.length && isBlank(line[valueStart])) valueStart++;
+    const value = line.slice(valueStart);
+    if (hasLineBreak(value)) return null;
+    return [line, line.slice(0, keyStart), key, value];
+}
+
+/** "[Key] value" with an optional JPRS "a. " prefix. Returns [, key, value] or null. */
+function matchBracketLine(line) {
+    let i = 0;
+    while (i < line.length && isBlank(line[i])) i++;
+    if (line[i] >= 'a' && line[i] <= 'z' && line[i + 1] === '.') {
+        i += 2;
+        while (isSpace(line[i])) i++;
+    }
+    if (line[i] !== '[') return null;
+    const close = line.indexOf(']', i + 1);
+    if (close === -1 || close === i + 1) return null;
+    const key = line.slice(i + 1, close);
+    if (key.includes('[')) return null;
+    const rest = line.slice(close + 1);
+    if (hasLineBreak(rest)) return null;
+    return [line, key, trimBlanks(rest)];
+}
+
 const COMMENT_LINE = /^[ \t]*(%|#|>>>|\*\*\*)/;
 
 /**
@@ -501,15 +559,16 @@ function extractEntries(whoisText) {
         }
         if (COMMENT_LINE.test(line)) continue;
 
-        const bracketMatch = line.match(BRACKET_LINE);
+        const bracketMatch = matchBracketLine(line);
         if (bracketMatch) {
             section = null;
             record(normalizeKey(bracketMatch[1]), bracketMatch[2].trim());
             continue;
         }
 
-        const indent = line.match(/^[ \t]*/)[0].length;
-        let kvMatch = line.match(KV_LINE);
+        let kvMatch = matchKvLine(line);
+        let indent = 0;
+        while (indent < line.length && isBlank(line[indent])) indent++;
         // A colon belonging to a URL ("... (http://x)") is not a key separator
         if (kvMatch && kvMatch[3].startsWith('//')) kvMatch = null;
 
@@ -551,6 +610,62 @@ function extractEntries(whoisText) {
 }
 
 const REDACTED_VALUE = /redacted|privacy|data protected|not disclosed|withheld|gdpr masked|^gdpr$|not shown|statutory masking/i;
+
+// A placeholder is the whole value. A disclosed name or address that merely
+// contains a word such as "Privacy" ("Privacy Services Inc.") is kept.
+const JPRS_PLACEHOLDER = /^[^\p{L}\p{N}]*(?:redacted(?: for privacy)?|gdpr(?: masked)?|privacy(?: protected)?|data protected|not disclosed|not shown|withheld|statutory masking(?: [\w ]{0,40})?)[^\p{L}\p{N}]*$/iu;
+
+function isMaskedJprsValue(value) {
+    return JPRS_PLACEHOLDER.test(value.trim()) || /非公開|非表示/.test(value);
+}
+
+// JPRS publishes a contact (often a proxy) separately from the registrant.
+// Never attribute that address, phone or email to the registrant.
+function jprsDetails(raw) {
+    const details = {};
+    let subject = details;
+    let continuation = null;
+    const aliases = new Map([
+        ['organization', 'organization'], ['組織名', 'organization'],
+        ['administrative contact', 'adminHandle'], ['登録担当者', 'adminHandle'],
+        ['technical contact', 'techHandle'], ['技術連絡担当者', 'techHandle'],
+        ['name', 'name'], ['名前', 'name'], ['email', 'email'], ['電子メール', 'email'],
+        ['postal code', 'postalCode'], ['郵便番号', 'postalCode'],
+        ['postal address', 'address'], ['住所', 'address'],
+        ['phone', 'phone'], ['電話番号', 'phone'], ['fax', 'fax'], ['fax番号', 'fax'],
+        ['web page', 'webPage'], ['webページ', 'webPage'],
+    ]);
+    for (const line of raw.split(/\r?\n/)) {
+        const heading = line.trim().match(/^(Contact Information|Administrative Contact|Technical Contact|公開連絡窓口)\s*[:：]$/i);
+        if (heading) {
+            const key = /^administrative/i.test(heading[1]) ? 'administrativeContact'
+                : /^technical/i.test(heading[1]) ? 'technicalContact' : 'publicContact';
+            subject = details[key] = {};
+            continuation = null;
+            continue;
+        }
+        const match = matchBracketLine(line);
+        if (!match) {
+            if (continuation && /^\s+\S/.test(line) && !isMaskedJprsValue(line)) {
+                subject.address += '\n' + line.trim();
+            } else continuation = null;
+            continue;
+        }
+        continuation = null;
+        const key = aliases.get(match[1].trim().toLowerCase());
+        const value = match[2].trim();
+        if (!key || !value || isMaskedJprsValue(value)) continue;
+        if (subject === details && !['organization', 'adminHandle', 'techHandle'].includes(key)) continue;
+        if (key === 'techHandle') (subject.techHandles ??= []).push(value);
+        else subject[key] = value;
+        continuation = key === 'address';
+    }
+    for (const key of ['publicContact', 'administrativeContact', 'technicalContact']) {
+        if (details[key] && !Object.keys(details[key]).length) delete details[key];
+    }
+    return Object.keys(details).length ? { jprs: details } : {};
+}
+
 
 // ============================================================================
 // Public Parse API
@@ -684,6 +799,8 @@ export function parseWhoisData(whoisText, domainName = null) {
         const value = getFirst(REGISTRAR_FIELDS);
         if (!value) return null;
         // .uk appends the registrar tag: "British Broadcasting Corporation [Tag = BBC]"
+        // The length guard keeps this backtracking pattern off oversized values.
+        if (value.length > 512 || !value.includes('[')) return value.trim() || null;
         return value.replace(/\s*\[Tag\s*=\s*[^\]]*\]\s*$/i, '').trim() || null;
     };
 
@@ -706,6 +823,7 @@ export function parseWhoisData(whoisText, domainName = null) {
         renewalInfo: parseRenewalInfo(), // For annual renewal domains (.gg, .je)
         nameservers,
         registrant: parseRegistrant(),
+        ...(/\.jp\.?$/i.test(parsedDomain || domainName) ? jprsDetails(whoisText) : {}),
         registrantCountry: getFirst(REGISTRANT_COUNTRY_FIELDS),
         status: parseStatus(),
         dnssec: getFirst(DNSSEC_FIELDS),

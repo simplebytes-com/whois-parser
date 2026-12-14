@@ -1,0 +1,10 @@
+Domain Information:
+a. [Domain Name]                EXAMPLE.CO.JP
+g. [Organization]               Example Corporation
+m. [Administrative Contact]     AB1234JP
+n. [Technical Contact]          CD1234JP
+n. [Technical Contact]          EF1234JP
+p. [Name Server]                ns.example.co.jp
+[State]                         Connected
+[Registered Date]               2002/03/04
+[Last Update]                   2026/01/02 12:34:56 (JST)
